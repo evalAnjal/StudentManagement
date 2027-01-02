@@ -1,0 +1,133 @@
+@page "/students"
+@using studentManagement.Models
+@inject studentManagement.Services.StudentService StudentSvc
+
+<h3>Students</h3>
+
+@if (!string.IsNullOrEmpty(msg))
+{
+    <div class="alert alert-info py-2">@msg</div>
+}
+
+
+<div class="row g-3">
+    <!-- Left: Student Table -->
+    <div class="col-md-7">
+        <input class="form-control mb-2" placeholder="Search by name or ID..." @bind="search" @bind:event="oninput" />
+
+        <table class="table table-sm table-bordered">
+            <thead>
+                <tr><th>ID</th><th>Name</th><th>Class</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var s in FilteredStudents)
+                {
+                    <tr>
+                        <td>@s.StudentCode</td>
+                        <td>@s.FullName</td>
+                        <td>@(s.ProgrammeClass?.Code ?? "-")</td>
+                        <td>@(s.IsActive ? "Active" : "Inactive")</td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => Edit(s)">Edit</button>
+                            <button class="btn btn-sm btn-outline-warning" @onclick="() => Toggle(s.Id)">@(s.IsActive ? "Deactivate" : "Activate")</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => Delete(s.Id)">Delete</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Right: Add/Edit Form + Quick Add Class -->
+    <div class="col-md-5">
+        <div class="card p-3 mb-3">
+            <h6>@(form.Id == 0 ? "Add Student" : "Edit Student")</h6>
+            <EditForm Model="form" OnValidSubmit="Save">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger small" />
+
+                <InputText class="form-control mb-2" placeholder="Student ID (e.g. 22016032)" @bind-Value="form.StudentCode" />
+                <InputText class="form-control mb-2" placeholder="Full Name" @bind-Value="form.FullName" />
+                <InputText class="form-control mb-2" placeholder="Email (optional)" @bind-Value="form.Email" />
+
+                <InputSelect class="form-select mb-2" @bind-Value="form.ProgrammeClassId">
+                    <option value="0">-- Select Programme / Class --</option>
+                    @foreach (var p in programmes)
+                    {
+                        <option value="@p.Id">@p.Name (@p.Code)</option>
+                    }
+                </InputSelect>
+
+                <label class="small text-muted">Profile Photo (optional)</label>
+                <InputFile class="form-control mb-2" OnChange="UploadPhoto" accept="image/*" />
+
+                <button class="btn btn-primary btn-sm" type="submit">Save</button>
+                <button class="btn btn-secondary btn-sm" type="button" @onclick="Reset">Clear</button>
+            </EditForm>
+        </div>
+
+        <div class="card p-3">
+            <h6>Quick Add Programme / Class</h6>
+            <input class="form-control mb-2" placeholder="Name (e.g. BSc Computing)" @bind="newProg.Name" />
+            <input class="form-control mb-2" placeholder="Code (e.g. L6C1)" @bind="newProg.Code" />
+            <button class="btn btn-outline-success btn-sm" @onclick="AddProgramme">Add Class</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<Student> students = new();
+    private List<ProgrammeClass> programmes = new();
+    private Student form = new();
+    private ProgrammeClass newProg = new();
+    private string search = "";
+    private string msg = "";
+
+    private IEnumerable<Student> FilteredStudents => students.Where(s =>
+        string.IsNullOrWhiteSpace(search) ||
+        s.FullName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        s.StudentCode.Contains(search, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        programmes = await StudentSvc.GetProgrammesAsync();
+        students = await StudentSvc.GetStudentsAsync();
+    }
+
+    private async Task Save()
+    {
+        if (form.ProgrammeClassId == 0) { msg = "Select a programme/class first."; return; }
+        await StudentSvc.SaveStudentAsync(form);
+        msg = "Student saved.";
+        Reset();
+        await Load();
+    }
+
+    private void Edit(Student s) => form = new Student
+    {
+        Id = s.Id, StudentCode = s.StudentCode, FullName = s.FullName,
+        Email = s.Email, Phone = s.Phone, PhotoPath = s.PhotoPath,
+        ProgrammeClassId = s.ProgrammeClassId, IsActive = s.IsActive
+    };
+
+    private async Task Toggle(int id) { await StudentSvc.ToggleActiveAsync(id); await Load(); }
+    private async Task Delete(int id) { await StudentSvc.DeleteAsync(id); await Load(); }
+    private void Reset() { form = new(); msg = ""; }
+
+    private async Task AddProgramme()
+    {
+        if (string.IsNullOrWhiteSpace(newProg.Name) || string.IsNullOrWhiteSpace(newProg.Code)) return;
+        await StudentSvc.AddProgrammeAsync(newProg);
+        newProg = new();
+        await Load();
+    }
+
+    private async Task UploadPhoto(InputFileChangeEventArgs e)
+    {
+        using var stream = e.File.OpenReadStream(maxAllowedSize: 2 * 1024 * 1024); // 2 MB limit
+        form.PhotoPath = await StudentSvc.SavePhotoAsync(stream, e.File.Name);
+        msg = "Photo attached. Click Save.";
+    }
+}
