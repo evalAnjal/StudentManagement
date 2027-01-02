@@ -1,0 +1,115 @@
+@inject studentManagement.Services.AuthService Auth
+
+<div class="d-flex justify-content-center align-items-center" style="min-height: 100vh; background: #f4f6f9;">
+    <div class="card shadow-sm p-4" style="width: 100%; max-width: 400px;">
+        <h4 class="text-center mb-3">SGMS Security Gate</h4>
+
+        @if (!string.IsNullOrEmpty(message))
+        {
+            <div class="alert @(isError ? "alert-danger" : "alert-success") py-2">@message</div>
+        }
+
+        @if (!hasAccount)
+        {
+            <h6>First-Time Setup</h6>
+            <input class="form-control mb-2" placeholder="Username" @bind="username" />
+            <input class="form-control mb-2" type="password" placeholder="Password" @bind="password" />
+            <input class="form-control mb-2" type="password" placeholder="Quick PIN (optional)" @bind="pin" />
+            <input class="form-control mb-2" placeholder="Security Question (for reset)" @bind="question" />
+            <input class="form-control mb-3" placeholder="Security Answer" @bind="answer" />
+            <button class="btn btn-primary w-100" @onclick="HandleSetup">Create Account</button>
+        }
+        else if (mode == "reset")
+        {
+            <h6>Reset Password / PIN</h6>
+            <p class="small text-muted mb-2"><strong>Question:</strong> @question</p>
+            <input class="form-control mb-2" placeholder="Your Answer" @bind="answer" />
+            <input class="form-control mb-2" type="password" placeholder="New Password" @bind="password" />
+            <input class="form-control mb-3" type="password" placeholder="New PIN (optional)" @bind="pin" />
+            <button class="btn btn-warning w-100 mb-2" @onclick="HandleReset">Reset</button>
+            <button class="btn btn-link w-100 btn-sm" @onclick='() => SetMode("password")'>Back to Login</button>
+        }
+        else
+        {
+            <div class="btn-group w-100 mb-3">
+                <button class="btn btn-sm @(mode == "password" ? "btn-primary" : "btn-outline-primary")" @onclick='() => SetMode("password")'>Password</button>
+                <button class="btn btn-sm @(mode == "pin" ? "btn-primary" : "btn-outline-primary")" @onclick='() => SetMode("pin")'>Quick PIN</button>
+            </div>
+
+            @if (mode == "password")
+            {
+                <input class="form-control mb-2" placeholder="Username" @bind="username" />
+                <input class="form-control mb-3" type="password" placeholder="Password" @bind="password" />
+                <button class="btn btn-primary w-100 mb-2" @onclick="HandlePasswordLogin">Sign In</button>
+            }
+            else
+            {
+                <input class="form-control mb-3" type="password" placeholder="Enter PIN" @bind="pin" />
+                <button class="btn btn-primary w-100 mb-2" @onclick="HandlePinLogin">Unlock with PIN</button>
+            }
+
+            <button class="btn btn-link w-100 btn-sm" @onclick="OpenReset">Forgot Password / PIN?</button>
+        }
+    </div>
+</div>
+
+@code {
+    private bool hasAccount = true;
+    private string mode = "password"; // "password" | "pin" | "reset"
+    private string username = "";
+    private string password = "";
+    private string pin = "";
+    private string question = "";
+    private string answer = "";
+    private string message = "";
+    private bool isError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        hasAccount = await Auth.HasAccountAsync();
+    }
+
+    private void SetMode(string newMode) { mode = newMode; message = ""; }
+
+    private async Task OpenReset()
+    {
+        question = await Auth.GetSecurityQuestionAsync() ?? "No question set.";
+        mode = "reset";
+        message = "";
+    }
+
+    private async Task HandleSetup()
+    {
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password) ||
+            string.IsNullOrWhiteSpace(question) || string.IsNullOrWhiteSpace(answer))
+        { ShowMsg("Fill in all required fields.", true); return; }
+
+        var res = await Auth.SetupAccountAsync(username, password, pin, question, answer);
+        ShowMsg(res.Message, !res.Ok);
+        if (res.Ok) hasAccount = true;
+    }
+
+    private async Task HandlePasswordLogin()
+    {
+        var ok = await Auth.LoginWithPasswordAsync(username, password);
+        if (!ok) ShowMsg("Invalid username or password.", true);
+    }
+
+    private async Task HandlePinLogin()
+    {
+        var ok = await Auth.LoginWithPinAsync(pin);
+        if (!ok) ShowMsg("Invalid PIN.", true);
+    }
+
+    private async Task HandleReset()
+    {
+        if (string.IsNullOrWhiteSpace(answer) || string.IsNullOrWhiteSpace(password))
+        { ShowMsg("Answer and new password are required.", true); return; }
+
+        var res = await Auth.ResetPasswordAsync(answer, password, pin);
+        ShowMsg(res.Message, !res.Ok);
+        if (res.Ok) { mode = "password"; password = ""; answer = ""; }
+    }
+
+    private void ShowMsg(string text, bool error) { message = text; isError = error; }
+}
